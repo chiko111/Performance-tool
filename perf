@@ -391,7 +391,7 @@ build_ios() {
   fi
   if [[ "$KIND" == simulator ]]; then
     xcrun simctl boot "$UDID" 2>/dev/null || true
-    open -a Simulator
+    open -a Simulator 2>/dev/null || true
     xcrun simctl install "$UDID" "$app"
     xcrun simctl launch --terminate-running-process "$UDID" "$IOS_BUNDLE" >/dev/null
   else
