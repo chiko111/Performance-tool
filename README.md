@@ -153,6 +153,14 @@ garbage collection, JS heap, DOM nodes and event listeners over the DevTools pro
 behind slow frames, and the leak growth test and detached DOM. **Stop perf web** on the dashboard
 (or Ctrl-C) stops everything; webpack rebuilds when a source file changes (reload the page).
 
+## Monorepos, pnpm and Rspack
+
+Run `perf` from the app folder (for example `apps/web`). The tool finds the workspace root (pnpm, yarn or npm workspaces), resolves `node_modules` and bundler binaries from the app folder and then from the workspace root, installs with the detected package manager at the root, and treats the workspace packages the app depends on as your own source (so renders and health findings map to `packages/*/src`).
+
+- Web bundlers: webpack, Rspack (`rspack.config.{mjs,js,cjs}`, function or object export), Vite, Create React App.
+- React Native: Metro also watches the workspace root and its `node_modules`.
+- Not supported yet: `rspack.config.ts`.
+
 ## Memory leaks
 
 The probe (web and React Native) wraps what keeps something alive until it is undone: event

@@ -51,7 +51,10 @@ use_repo() {
   GEN="$TOOL/.generated/$NAME"
   CACHE="$HOME/Library/Caches/perf-tool/$NAME"
 }
-use_repo "${PERF_REPO:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+default_repo() {
+  if [[ -f "$PWD/package.json" ]]; then pwd; else git rev-parse --show-toplevel 2>/dev/null || pwd; fi
+}
+use_repo "${PERF_REPO:-$(default_repo)}"
 
 usage() { sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | grep '^#' | sed 's/^# \{0,1\}//'; }
 fail() { echo "perf: $*" >&2; exit 1; }
@@ -63,9 +66,14 @@ require() {
   done
 }
 
+workspace_install_hint() { "$NODE" "$TOOL/lib/workspace.mjs" install --repo "$REPO"; }
+
+# Path of node_modules/<request> in the package folder or its workspace root (pnpm, yarn and npm workspaces).
+workspace_module() { "$NODE" "$TOOL/lib/workspace.mjs" resolve --repo "$REPO" "$1"; }
+
 check_project() {
   [[ -f "$REPO/package.json" ]] || fail "run perf from the project folder (no package.json in $REPO), or set PERF_REPO"
-  [[ -d "$REPO/node_modules" ]] || fail "node_modules missing in $REPO — run 'yarn install' (or npm install) first"
+  "$NODE" "$TOOL/lib/workspace.mjs" ready --repo "$REPO" || fail "node_modules missing in $REPO (and in its workspace root) — run '$(workspace_install_hint)' first"
 }
 
 # Settings of the chosen variant (config.mjs): IOS_*, ANDROID_*, ENV_FILE, ENV_KIND, CONFIG_TEAM...
@@ -662,14 +670,22 @@ serve_web() { # chrome|android|none
     unset SENTRY_AUTH_TOKEN
     case "$WEB_BUNDLER" in
       vite)
-        "$project_node" node_modules/vite/bin/vite.js build --config "$GEN/vite.perf.config.mjs" ${WEB_MODE:+--mode "$WEB_MODE"} ||
+        vite_bin="$(workspace_module vite/bin/vite.js)"
+        [[ -n "$vite_bin" ]] || { echo "vite is not installed in $REPO or its workspace root"; echo "[perf-progress] failed"; exit 1; }
+        "$project_node" "$vite_bin" build --config "$GEN/vite.perf.config.mjs" ${WEB_MODE:+--mode "$WEB_MODE"} ||
           { echo "[perf-progress] failed"; exit 1; }
         echo "[perf-progress] done"
-        exec "$project_node" node_modules/vite/bin/vite.js preview --config "$GEN/vite.perf.config.mjs" ${WEB_MODE:+--mode "$WEB_MODE"}
+        exec "$project_node" "$vite_bin" preview --config "$GEN/vite.perf.config.mjs" ${WEB_MODE:+--mode "$WEB_MODE"}
+        ;;
+      rspack)
+        rspack_bin="$(workspace_module @rspack/cli/bin/rspack.js)"
+        [[ -n "$rspack_bin" ]] || { echo "@rspack/cli is not installed in $REPO or its workspace root"; echo "[perf-progress] failed"; exit 1; }
+        exec "$project_node" "$rspack_bin" serve --config "$GEN/rspack.perf.config.mjs" --mode production
         ;;
       *)
-        [[ -f node_modules/webpack-cli/bin/cli.js ]] || { echo "webpack-cli is not installed in $REPO"; echo "[perf-progress] failed"; exit 1; }
-        exec "$project_node" node_modules/webpack-cli/bin/cli.js serve --config "$GEN/webpack.perf.config.js" --mode production
+        webpack_cli="$(workspace_module webpack-cli/bin/cli.js)"
+        [[ -n "$webpack_cli" ]] || { echo "webpack-cli is not installed in $REPO or its workspace root"; echo "[perf-progress] failed"; exit 1; }
+        exec "$project_node" "$webpack_cli" serve --config "$GEN/webpack.perf.config.js" --mode production
         ;;
     esac
   ) > >(build_progress web "$log") 2>&1 &
